@@ -11,7 +11,7 @@ PC에 취향에 맞는 사진들을 모아두는 편이지만, 모으는 양에 
 
 ## 다운로드
 
-일반 사용자는 [Releases](https://github.com/yahoda-dev/desktop-image-worldcup/releases)에서 최신 버전을 내려받을 수 있습니다.
+일반 사용자는 [최신 Release](https://github.com/yahoda-dev/desktop-image-worldcup/releases/latest)에서 실행 파일을 내려받을 수 있습니다.
 
 | 파일 | 사용 환경 |
 | --- | --- |
@@ -20,7 +20,7 @@ PC에 취향에 맞는 사진들을 모아두는 편이지만, 모으는 양에 
 
 설치 프로그램이 없는 포터블 앱이므로 Python이나 별도 런타임을 설치할 필요가 없습니다. 내려받은 `.exe` 파일을 원하는 폴더에 두고 실행하면 됩니다.
 
-> 아직 Release가 게시되지 않았다면 배포 전 상태입니다. 저장소 관리자가 GitHub Actions 빌드를 확인한 뒤 실행 파일을 Release에 첨부해야 일반 사용자가 로그인 없이 받을 수 있습니다.
+> `main`의 최신 빌드가 실패하거나 진행 중이면 마지막으로 성공한 Release가 제공됩니다. 전체 배포 이력은 [Releases](https://github.com/yahoda-dev/desktop-image-worldcup/releases)에서 확인할 수 있습니다.
 
 Windows 종류는 **설정 → 시스템 → 정보 → 시스템 종류**에서 확인할 수 있습니다. Windows 11은 64비트만 제공되므로 x64 파일을 사용하세요.
 
@@ -120,9 +120,15 @@ uv run python main.py --smoke-test
 4. 생성된 실행 파일을 Windows에서 스모크 테스트합니다.
 5. 성공한 실행 파일을 14일 동안 Actions 아티팩트로 보관합니다.
 
-일반 브랜치 push와 수동 실행은 여기까지 진행합니다. Actions 아티팩트는 배포 전 테스트 용도이며 다운로드하려면 GitHub 로그인이 필요합니다.
+`main` 이외의 브랜치 push와 수동 실행은 여기까지 진행합니다. Actions 아티팩트는 배포 전 테스트 용도이며 다운로드하려면 GitHub 로그인이 필요합니다.
 
-### 새 버전 배포
+### main 커밋 자동 배포
+
+`main`에 커밋을 push하면 x86·x64 빌드와 테스트가 모두 성공한 후 해당 커밋의 실행 파일이 [최신 Release](https://github.com/yahoda-dev/desktop-image-worldcup/releases/latest)에 자동으로 게시됩니다. 태그를 직접 만들 필요는 없습니다. 워크플로가 `build-<실행 번호>-<재실행 번호>` 태그를 만들고 커밋 SHA를 Release 설명에 기록합니다.
+
+실행 파일과 체크섬이 모두 업로드된 뒤 Release를 공개합니다. 빌드 중 더 새로운 커밋이 `main`에 올라오면 이전 실행의 배포를 건너뜁니다. 빌드나 테스트가 실패하면 기존 Release는 유지됩니다. 게시 직전 더 새로운 커밋이 감지된 경우 해당 Release는 초안으로 남습니다.
+
+### 버전 태그 배포
 
 `v`로 시작하는 버전 태그를 push하면 x86·x64 빌드가 모두 성공한 뒤 [GitHub Releases](https://github.com/yahoda-dev/desktop-image-worldcup/releases)에 자동으로 배포됩니다.
 
@@ -137,7 +143,7 @@ git push origin v0.1.0
 - `desktop-image-worldcup-x64.exe`
 - `SHA256SUMS.txt`
 
-Release 설명은 이전 태그 이후의 변경 사항으로 자동 생성됩니다. 같은 태그의 워크플로를 다시 실행하면 기존 Release의 실행 파일과 체크섬을 새 빌드 결과로 교체합니다. 빌드나 테스트 중 하나라도 실패하면 Release는 생성·갱신되지 않습니다.
+버전 태그 Release의 설명은 이전 태그 이후의 변경 사항으로 자동 생성됩니다. 같은 태그의 워크플로를 다시 실행하면 기존 Release의 실행 파일과 체크섬을 새 빌드 결과로 교체합니다. 빌드나 테스트 중 하나라도 실패하면 Release는 생성·갱신되지 않습니다.
 
 ## 문제 제보
 

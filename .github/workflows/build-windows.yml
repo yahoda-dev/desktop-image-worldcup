@@ -97,7 +97,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: build-windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -125,7 +125,43 @@ jobs:
             > SHA256SUMS.txt
           ls -lh
 
-      - name: Create or update GitHub Release
+      - name: Publish build from main
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          current_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [ "$current_sha" != "$COMMIT_SHA" ]; then
+            echo "A newer commit is already on main; skipping this release."
+            exit 0
+          fi
+
+          tag="build-${RUN_NUMBER}-${RUN_ATTEMPT}"
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$COMMIT_SHA" \
+            --draft \
+            --title "Windows build ${RUN_NUMBER} (${COMMIT_SHA:0:7})" \
+            --notes "main commit: $COMMIT_SHA"
+          gh release upload "$tag" \
+            release-assets/desktop-image-worldcup-x86.exe \
+            release-assets/desktop-image-worldcup-x64.exe \
+            release-assets/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY"
+          current_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if [ "$current_sha" != "$COMMIT_SHA" ]; then
+            echo "A newer commit is already on main; leaving this release as a draft."
+            exit 0
+          fi
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+      - name: Create or update version release
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
