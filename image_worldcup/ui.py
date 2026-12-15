@@ -24,6 +24,7 @@ from image_worldcup.scanner import (
 )
 from image_worldcup.resources import configure_fonts, set_window_icon
 from image_worldcup.tournament import Tournament, allowed_round_sizes
+from image_worldcup.theme import COLORS, configure_theme, fit_filename, loading_row, section
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,7 @@ class WorldCupApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self._font_family = configure_fonts(root)
+        configure_theme(root, self._font_family)
         set_window_icon(root)
         self.root.title("로컬 이미지 이상형 월드컵")
         self.root.geometry("1400x800")
@@ -102,73 +104,50 @@ class WorldCupApp:
         self._tournament = None
         self._selection_locked = False
 
-        container = ttk.Frame(self.root, padding=32)
+        container = ttk.Frame(self.root, padding=(32, 24))
         container.pack(fill="both", expand=True)
+        ttk.Label(container, text="로컬 이미지 이상형 월드컵", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(container, text="파일 형식과 폴더를 선택하고 나만의 월드컵을 시작하세요.",
+                  style="Muted.TLabel").pack(anchor="w", pady=(4, 18))
 
-        ttk.Label(
-            container,
-            text="로컬 이미지 이상형 월드컵",
-            font=(self._font_family, 24, "bold"),
-        ).pack(pady=(30, 12))
-        ttk.Label(
-            container,
-            text="사용할 파일 형식을 고른 뒤 미디어가 있는 폴더를 선택하세요.",
-        ).pack(pady=(0, 28))
-
-        extension_group = ttk.LabelFrame(container, text="사용할 확장자", padding=12)
-        extension_group.pack(fill="x", pady=(0, 14))
+        extension_group = section(container, "1  파일 형식", "월드컵에 포함할 파일 형식을 선택하세요.")
+        extension_group.pack(fill="x", pady=(0, 12))
+        choices = ttk.Frame(extension_group, style="Card.TFrame", padding=0)
+        choices.configure(relief="flat", borderwidth=0)
+        choices.pack(fill="x")
         self._extension_vars = {}
         for column, extension in enumerate(self.EXTENSION_OPTIONS):
             variable = tk.BooleanVar(value=self._extension_values[extension])
             self._extension_vars[extension] = variable
-            ttk.Checkbutton(
-                extension_group,
-                text=extension.upper(),
-                variable=variable,
-                command=self._extensions_changed,
-            ).grid(row=0, column=column, padx=8, sticky="w")
-            extension_group.columnconfigure(column, weight=1)
-        ttk.Label(
-            extension_group,
-            text="GIF·애니메이션 WebP는 화면에서, MP4·WAV는 기본 플레이어에서 재생됩니다.",
-        ).grid(row=1, column=0, columnspan=len(self.EXTENSION_OPTIONS), pady=(10, 0))
+            ttk.Checkbutton(choices, text=extension.upper(), variable=variable,
+                            command=self._extensions_changed, style="Card.TCheckbutton").grid(
+                                row=0, column=column, sticky="w", padx=(0, 12))
+            choices.columnconfigure(column, weight=1)
+        ttk.Label(extension_group, text="GIF·애니메이션 WebP는 화면에서, MP4·WAV는 기본 플레이어에서 재생됩니다.",
+                  style="CardMuted.TLabel").pack(anchor="w", pady=(10, 0))
 
-        folder_row = ttk.Frame(container)
-        folder_row.pack(fill="x", pady=8)
-        self._folder_var = tk.StringVar(
-            value=str(self._selected_folder) if self._selected_folder else ""
-        )
-        ttk.Entry(folder_row, textvariable=self._folder_var, state="readonly").pack(
-            side="left", fill="x", expand=True, padx=(0, 8)
-        )
-        ttk.Button(folder_row, text="폴더 선택", command=self._choose_folder).pack(
-            side="right"
-        )
+        folder_group = section(container, "2  미디어 폴더", "후보 파일이 저장된 폴더를 선택하세요.")
+        folder_group.pack(fill="x", pady=(0, 12))
+        folder_row = ttk.Frame(folder_group, style="Card.TFrame")
+        folder_row.configure(relief="flat", borderwidth=0)
+        folder_row.pack(fill="x")
+        self._folder_var = tk.StringVar(value=str(self._selected_folder) if self._selected_folder else "")
+        ttk.Entry(folder_row, textvariable=self._folder_var, state="readonly").pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(folder_row, text="폴더 선택", command=self._choose_folder).pack(side="right")
 
         self._status_var = tk.StringVar(value="폴더를 선택해 주세요.")
-        ttk.Label(container, textvariable=self._status_var).pack(pady=(16, 20))
+        ttk.Label(container, textvariable=self._status_var, style="Status.TLabel").pack(anchor="w", pady=(4, 8))
         self._scan_progress = ttk.Progressbar(container, mode="indeterminate", length=320)
-
         round_row = ttk.Frame(container)
         self._round_row = round_row
-        round_row.pack(pady=8)
-        ttk.Label(round_row, text="시작 라운드").pack(side="left", padx=(0, 10))
+        round_row.pack(fill="x", pady=(8, 0))
+        ttk.Label(round_row, text="시작 라운드", style="Section.TLabel").pack(side="left", padx=(0, 12))
         self._round_var = tk.StringVar()
-        self._round_combo = ttk.Combobox(
-            round_row,
-            textvariable=self._round_var,
-            state="disabled",
-            width=12,
-        )
+        self._round_combo = ttk.Combobox(round_row, textvariable=self._round_var, state="disabled", width=12)
         self._round_combo.pack(side="left")
-
-        self._start_button = ttk.Button(
-            container,
-            text="월드컵 시작",
-            command=self._start_tournament,
-            state="disabled",
-        )
-        self._start_button.pack(pady=28, ipadx=28, ipady=10)
+        self._start_button = ttk.Button(round_row, text="월드컵 시작", command=self._start_tournament,
+                                        state="disabled", style="Primary.TButton")
+        self._start_button.pack(side="right")
 
         if self._scan_result is not None:
             self._apply_scan_result(self._scan_result)
@@ -325,12 +304,7 @@ class WorldCupApp:
             text="재생 형식은 화면을 클릭해 재생/일시정지하고, 아래 파일명 버튼으로 선택하세요.",
         ).pack(pady=(0, 10))
 
-        loading_row = ttk.Frame(game_area)
-        loading_row.pack(fill="x", pady=(0, 10))
-        ttk.Label(loading_row, text="미디어를 불러오는 중입니다...").pack(side="left")
-        self._loading_bar = ttk.Progressbar(loading_row, mode="indeterminate")
-        self._loading_bar.pack(side="left", fill="x", expand=True, padx=(12, 0))
-        self._loading_bar.start(10)
+        self._loading_bar = loading_row(game_area, "미디어를 불러오는 중입니다...")
 
         match_frame = ttk.Frame(game_area)
         match_frame.pack(fill="both", expand=True)
@@ -340,14 +314,14 @@ class WorldCupApp:
 
         match = tournament.current_match
         for index, entry in enumerate(match.participants):
-            card = ttk.Frame(match_frame, padding=8, relief="ridge")
+            card = ttk.Frame(match_frame, padding=8, style="Card.TFrame")
             card.grid(row=0, column=index, sticky="nsew", padx=8)
             card.rowconfigure(0, weight=1)
             card.columnconfigure(0, weight=1)
 
             canvas = tk.Canvas(
                 card,
-                background="#202124",
+                background=COLORS.preview,
                 highlightthickness=0,
                 cursor="hand2",
             )
@@ -361,7 +335,7 @@ class WorldCupApp:
                 "재생 준비 중..." if entry.is_playable else "불러오는 중..."
             )
             canvas.create_text(
-                20, 20, text=loading_text, fill="#ffffff", anchor="nw",
+                20, 20, text=loading_text, fill=COLORS.surface, anchor="nw",
                 font=(self._font_family, 12),
             )
             self._canvases.append(canvas)
@@ -369,10 +343,12 @@ class WorldCupApp:
             button = ttk.Button(
                 card,
                 text=entry.name,
+                style="Primary.TButton",
                 command=lambda selected=entry: self._select_winner(selected),
                 state="disabled",
             )
             button.grid(row=1, column=0, sticky="ew", pady=(8, 0), ipady=6)
+            fit_filename(button, entry.name, (self._font_family, 10))
             self._choice_buttons.append(button)
 
         self._create_history_panel(outer).grid(row=0, column=1, sticky="nsew")
@@ -474,7 +450,7 @@ class WorldCupApp:
                 values=(f"{current.left.name}  vs  {current.right.name}", "선택 대기"),
                 tags=("current",),
             )
-            tree.tag_configure("current", background="#e8f4f2")
+            tree.tag_configure("current", background=COLORS.secondary_soft)
         return panel
 
     def _selection_handler(self, entry: ImageEntry) -> Callable[[tk.Event], None]:
@@ -563,7 +539,7 @@ class WorldCupApp:
                 canvas.winfo_width() // 2,
                 canvas.winfo_height() // 2,
                 text=f"▶ {media_name}\n\n클릭하면 기본 플레이어에서 재생됩니다.",
-                fill="#ffffff",
+                fill=COLORS.surface,
                 justify="center",
                 font=(self._font_family, 16, "bold"),
                 anchor="center",
@@ -590,7 +566,7 @@ class WorldCupApp:
                 16,
                 16,
                 text=state,
-                fill="#ffffff",
+                fill=COLORS.surface,
                 anchor="nw",
                 font=(self._font_family, 11, "bold"),
             )
@@ -643,26 +619,22 @@ class WorldCupApp:
         ttk.Label(
             winner_area,
             text="우승",
-            font=(self._font_family, 26, "bold"),
+            style="Heading.TLabel",
         ).pack(pady=(0, 12))
-        ttk.Label(
+        champion_label = ttk.Label(
             winner_area,
             text=champion.name,
             font=(self._font_family, 16, "bold"),
-        ).pack(pady=(0, 10))
-
-        loading_row = ttk.Frame(winner_area)
-        loading_row.pack(fill="x", pady=(0, 10))
-        ttk.Label(loading_row, text="우승 미디어를 불러오는 중입니다...").pack(
-            side="left"
+            anchor="center",
         )
-        self._loading_bar = ttk.Progressbar(loading_row, mode="indeterminate")
-        self._loading_bar.pack(side="left", fill="x", expand=True, padx=(12, 0))
-        self._loading_bar.start(10)
+        champion_label.pack(fill="x", pady=(0, 10))
+        fit_filename(champion_label, champion.name, (self._font_family, 16, "bold"))
+
+        self._loading_bar = loading_row(winner_area, "우승 미디어를 불러오는 중입니다...")
 
         canvas = tk.Canvas(
             winner_area,
-            background="#202124",
+            background=COLORS.preview,
             highlightthickness=0,
             height=420,
             cursor="hand2" if champion.is_playable else "",
@@ -683,6 +655,7 @@ class WorldCupApp:
         ttk.Button(
             buttons,
             text="같은 폴더에서 다시 시작",
+            style="Primary.TButton",
             command=self._restart_same_folder,
         ).pack(side="left", padx=6, ipadx=8, ipady=5)
         ttk.Button(

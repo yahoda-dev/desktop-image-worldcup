@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+
+<html lang="ko"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>로컬 이미지 월드컵</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Noto+Sans+KR:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-secondary-container": "#006f67",
+            "tertiary": "#943700",
+            "surface-container-high": "#e8e8e8",
+            "tertiary-fixed": "#ffdbcd",
+            "surface-variant": "#e2e2e2",
+            "surface-dim": "#dadada",
+            "surface-container": "#eeeeee",
+            "secondary": "#006a63",
+            "primary-fixed": "#dbe1ff",
+            "background": "#f9f9f9",
+            "on-secondary": "#ffffff",
+            "surface-container-lowest": "#ffffff",
+            "inverse-primary": "#b4c5ff",
+            "primary": "#004ac6",
+            "primary-container": "#2563eb",
+            "inverse-surface": "#2f3131",
+            "on-primary-container": "#eeefff",
+            "on-secondary-fixed": "#00201d",
+            "secondary-fixed-dim": "#80d5cb",
+            "on-primary": "#ffffff",
+            "secondary-fixed": "#9cf2e8",
+            "on-tertiary-fixed": "#360f00",
+            "on-primary-fixed": "#00174b",
+            "on-tertiary": "#ffffff",
+            "on-error": "#ffffff",
+            "on-surface-variant": "#434655",
+            "outline": "#737686",
+            "on-background": "#1a1c1c",
+            "primary-fixed-dim": "#b4c5ff",
+            "on-tertiary-fixed-variant": "#7d2d00",
+            "surface-bright": "#f9f9f9",
+            "tertiary-container": "#bc4800",
+            "surface-container-highest": "#e2e2e2",
+            "outline-variant": "#c3c6d7",
+            "surface-container-low": "#f3f3f3",
+            "secondary-container": "#99efe5",
+            "inverse-on-surface": "#f1f1f1",
+            "on-secondary-fixed-variant": "#00504a",
+            "on-error-container": "#93000a",
+            "tertiary-fixed-dim": "#ffb596",
+            "error": "#ba1a1a",
+            "on-surface": "#1a1c1c",
+            "surface-tint": "#0053db",
+            "on-primary-fixed-variant": "#003ea8",
+            "surface": "#f9f9f9",
+            "error-container": "#ffdad6",
+            "on-tertiary-container": "#ffede6"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "1.25rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "space-md": "1rem",
+            "space-xs": "0.25rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem"
+          },
+          "fontFamily": {
+            "label-lg": ["Inter", "Noto Sans KR", "sans-serif"],
+            "headline-md": ["Inter", "Noto Sans KR", "sans-serif"],
+            "label-sm": ["Inter", "Noto Sans KR", "sans-serif"],
+            "body-lg": ["Inter", "Noto Sans KR", "sans-serif"],
+            "body-sm": ["Inter", "Noto Sans KR", "sans-serif"],
+            "label-md": ["Inter", "Noto Sans KR", "sans-serif"],
+            "headline-lg": ["Inter", "Noto Sans KR", "sans-serif"],
+            "body-md": ["Inter", "Noto Sans KR", "sans-serif"],
+            "headline-sm": ["Inter", "Noto Sans KR", "sans-serif"]
+          },
+          "fontSize": {
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "500" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "body-lg": ["15px", { "lineHeight": "22px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "18px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      user-select: none;
+    }
+  </style>
+</head>
+<body class="bg-surface-dim text-on-surface min-h-screen flex items-center justify-center p-space-md sm:p-space-xl antialiased">
+<!-- Windows 11 Desktop Application Window -->
+<div class="w-full max-w-[740px] bg-surface-container-low border border-outline-variant rounded-xl overflow-hidden flex flex-col">
+<!-- TopNavBar (Windows 11 Title Bar) -->
+<header class="bg-surface-container-low dark:bg-inverse-surface border-b border-outline-variant dark:border-outline flex justify-between items-center w-full px-margin py-space-sm select-none">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-primary" data-icon="trophy">trophy</span>
+<span class="text-label-lg font-label-lg text-on-surface dark:text-inverse-on-surface font-bold tracking-tight">로컬 이미지 월드컵</span>
+</div>
+<div class="flex items-center gap-space-xs">
+<button aria-label="최소화" class="w-8 h-7 rounded-lg flex items-center justify-center text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-98 transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="minimize">minimize</span>
+</button>
+<button aria-label="최대화" class="w-8 h-7 rounded-lg flex items-center justify-center text-on-surface-variant dark:text-surface-variant hover:bg-surface-container-high dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-98 transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="crop_square">crop_square</span>
+</button>
+<button aria-label="닫기" class="w-8 h-7 rounded-lg flex items-center justify-center text-on-surface-variant dark:text-surface-variant hover:bg-error hover:text-on-error active:scale-98 transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+</header>
+<!-- Main Content Area -->
+<main class="p-margin sm:p-space-lg flex flex-col gap-space-md">
+<!-- 1. Header -->
+<div class="pb-space-xs">
+<h1 class="font-headline-lg text-headline-lg text-on-surface">로컬 이미지 월드컵 설정</h1>
+<p class="font-body-md text-body-md text-on-surface-variant mt-space-xs">컴퓨터에 저장된 이미지 폴더를 선택하고 토너먼트를 시작하세요.</p>
+</div>
+<!-- 2. Folder Selection Section -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-space-md flex flex-col gap-space-sm">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">1. 이미지 폴더 선택</h2>
+<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-space-sm">
+<input aria-label="선택된 이미지 폴더 경로" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-1.5 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary-container focus:border-primary-container" readonly="" type="text" value="C:\Users\사용자\Pictures\월드컵_후보"/>
+<button class="bg-surface-container-lowest border border-outline-variant rounded-lg px-space-md py-1.5 font-label-lg text-label-lg text-on-surface hover:bg-surface-container-high active:scale-98 transition-colors duration-150 whitespace-nowrap" type="button">
+            폴더 찾아보기...
+          </button>
+</div>
+</section>
+<!-- 3. File Extension Checkboxes Section -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-space-md flex flex-col gap-space-sm">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">2. 포함할 이미지 확장자</h2>
+<div class="flex flex-wrap items-center gap-x-space-lg gap-y-space-sm pt-space-xs">
+<label class="inline-flex items-center gap-space-sm cursor-pointer select-none">
+<input checked="" class="w-4 h-4 rounded-lg border-outline-variant text-primary-container focus:ring-primary-container" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">.jpg / .jpeg</span>
+</label>
+<label class="inline-flex items-center gap-space-sm cursor-pointer select-none">
+<input checked="" class="w-4 h-4 rounded-lg border-outline-variant text-primary-container focus:ring-primary-container" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">.png</span>
+</label>
+<label class="inline-flex items-center gap-space-sm cursor-pointer select-none">
+<input checked="" class="w-4 h-4 rounded-lg border-outline-variant text-primary-container focus:ring-primary-container" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">.webp</span>
+</label>
+<label class="inline-flex items-center gap-space-sm cursor-pointer select-none">
+<input class="w-4 h-4 rounded-lg border-outline-variant text-primary-container focus:ring-primary-container" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">.gif</span>
+</label>
+<label class="inline-flex items-center gap-space-sm cursor-pointer select-none">
+<input class="w-4 h-4 rounded-lg border-outline-variant text-primary-container focus:ring-primary-container" type="checkbox"/>
+<span class="font-body-md text-body-md text-on-surface">.bmp</span>
+</label>
+</div>
+</section>
+<!-- 4. Scan Status Section -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-space-md flex flex-col gap-space-sm">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">3. 스캔 상태</h2>
+<div class="flex items-center gap-space-sm bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2">
+<span class="inline-flex items-center gap-1 bg-secondary-container text-on-secondary-container rounded-lg px-2 py-0.5 font-label-md text-label-md">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+            완료
+          </span>
+<span class="font-body-md text-body-md text-on-surface">스캔 완료: 총 64개의 이미지 파일을 찾았습니다.</span>
+</div>
+</section>
+<!-- 5. Round Dropdown & Start Action -->
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-space-md flex flex-col gap-space-md">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">4. 토너먼트 라운드</h2>
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-space-md">
+<div class="flex-1 flex flex-col gap-space-xs">
+<label class="font-label-md text-label-md text-on-surface-variant" for="round-select">진행할 라운드 선택</label>
+<select class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-1.5 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary-container focus:border-primary-container" id="round-select">
+<option selected="" value="32">32강 (32개 이미지 무작위 선택)</option>
+<option value="16">16강 (16개 이미지 무작위 선택)</option>
+<option value="64">64강 (64개 이미지 전체 선택)</option>
+</select>
+</div>
+<button class="bg-primary-container text-on-primary rounded-lg px-space-lg py-2 font-label-lg text-label-lg hover:bg-primary active:scale-98 transition-colors duration-150 whitespace-nowrap" type="button">
+            월드컵 시작하기
+          </button>
+</div>
+</section>
+</main>
+<!-- 6. Bottom Status Bar (Footer) -->
+<footer class="bg-surface-container-low dark:bg-inverse-surface border-t border-outline-variant dark:border-outline flex justify-between items-center px-margin py-space-xs">
+<span class="text-label-sm font-label-sm text-on-surface-variant dark:text-surface-variant">준비됨 • 로컬 폴더 스캔 완료</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant dark:text-surface-variant">64개 파일</span>
+</footer>
+</div>
+</body></html>
