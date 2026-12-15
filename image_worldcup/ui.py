@@ -17,7 +17,9 @@ from image_worldcup.scanner import (
     ANIMATED_IMAGE_EXTENSIONS,
     EXTERNAL_MEDIA_EXTENSIONS,
     ImageEntry,
+    ScanCancelledError,
     ScanResult,
+    ValidationSnapshot,
     load_animation_for_display,
     load_image_for_display,
     scan_images,
@@ -35,6 +37,14 @@ class MediaPreview:
     @property
     def is_animated(self) -> bool:
         return len(self.frames) > 1
+
+
+@dataclass(frozen=True, slots=True)
+class _ScanRequest:
+    token: int
+    folder: Path
+    extensions: frozenset[str]
+    validation_snapshot: ValidationSnapshot
 
 
 class WorldCupApp:
@@ -69,6 +79,19 @@ class WorldCupApp:
         self._animation_frame_indices: list[int] = []
         self._resize_job: str | None = None
         self._selection_locked = False
+        self._debounce_job: str | None = None
+        self._debounce_request: _ScanRequest | None = None
+        self._pending_scan_request: _ScanRequest | None = None
+        self._active_scan_request: _ScanRequest | None = None
+        self._active_cancel_event: threading.Event | None = None
+        self._last_validation_snapshot: ValidationSnapshot = {}
+        self._snapshot_folder: Path | None = None
+        self._round_memory_size: int | None = None
+        self._round_memory_folder: Path | None = None
+        self._preview_ready = False
+        self._is_champion_screen = False
+        self._playback_buttons: list[ttk.Button | None] = []
+        self._filename_labels: list[ttk.Label] = []
         self._choice_buttons: list[ttk.Button] = []
         self._loading_bar: ttk.Progressbar | None = None
         self._extension_values = {
@@ -97,6 +120,10 @@ class WorldCupApp:
         self._animation_playing = []
         self._animation_frame_indices = []
         self._choice_buttons = []
+        self._playback_buttons = []
+        self._filename_labels = []
+        self._preview_ready = False
+        self._is_champion_screen = False
         self._loading_bar = None
 
     def _show_start_screen(self) -> None:
@@ -145,6 +172,7 @@ class WorldCupApp:
         self._round_var = tk.StringVar()
         self._round_combo = ttk.Combobox(round_row, textvariable=self._round_var, state="disabled", width=12)
         self._round_combo.pack(side="left")
+        self._round_combo.bind("<<ComboboxSelected>>", self._on_round_selected)
         self._start_button = ttk.Button(round_row, text="월드컵 시작", command=self._start_tournament,
                                         state="disabled", style="Primary.TButton")
         self._start_button.pack(side="right")
@@ -159,7 +187,14 @@ class WorldCupApp:
         selected = filedialog.askdirectory(title="미디어 폴더 선택")
         if not selected:
             return
-        self._selected_folder = Path(selected).resolve(strict=False)
+        canonical = Path(selected).resolve(strict=False)
+        previous_folder = self._snapshot_folder or self._selected_folder
+        if previous_folder is None or canonical != previous_folder:
+            self._last_validation_snapshot = {}
+            self._round_memory_size = None
+            self._round_memory_folder = None
+            self._round_var.set("")
+        self._selected_folder = canonical
         self._folder_var.set(str(self._selected_folder))
         self._begin_scan(self._selected_folder)
 
@@ -170,6 +205,124 @@ class WorldCupApp:
             if variable.get()
         )
 
+    @staticmethod
+    def _parse_round(value: str) -> int | None:
+        try:
+            return int(value.removesuffix("강"))
+        except (TypeError, ValueError):
+            return None
+
+    def _capture_current_round(self, folder: Path | None = None) -> None:
+        # Only explicit choices are captured: ComboboxSelected or tournament start.
+        size = self._parse_round(self._round_var.get())
+        if size is None:
+            return
+        self._round_memory_size = size
+        self._round_memory_folder = folder or self._snapshot_folder or self._selected_folder
+
+    def _on_round_selected(self, _event=None) -> None:
+        self._capture_current_round(self._selected_folder or self._snapshot_folder)
+
+    @staticmethod
+    def _default_round_size(sizes: tuple[int, ...]) -> int:
+        return min(16, sizes[-1])
+
+    def _invalidate_scan_output(self, status: str | None = None) -> None:
+        self._scan_result = None
+        self._stop_scan_progress()
+        self._status_var.set(status or "미디어 파일을 검사하고 있습니다...")
+        self._round_var.set("")
+        self._round_combo.configure(values=(), state="disabled")
+        self._start_button.configure(state="disabled")
+
+    def _cancel_active_scan(self) -> None:
+        if self._active_cancel_event is not None:
+            self._active_cancel_event.set()
+
+    def _cancel_debounce(self) -> None:
+        if self._debounce_job is not None:
+            self.root.after_cancel(self._debounce_job)
+            self._debounce_job = None
+        self._debounce_request = None
+
+    def _make_scan_request(self, folder: Path) -> _ScanRequest:
+        # Folder arguments come from the already-canonical selection; do not re-resolve.
+        if self._snapshot_folder is None:
+            self._snapshot_folder = folder
+        elif self._snapshot_folder != folder:
+            self._last_validation_snapshot = {}
+            self._round_memory_size = None
+            self._round_memory_folder = None
+            self._snapshot_folder = folder
+        self._scan_token += 1
+        return _ScanRequest(
+            token=self._scan_token,
+            folder=folder,
+            extensions=self._selected_extensions(),
+            validation_snapshot=self._last_validation_snapshot,
+        )
+
+    def _submit_scan_request(self, request: _ScanRequest) -> None:
+        self._invalidate_scan_output()
+        if self._active_scan_request is None:
+            self._launch_scan_request(request)
+        else:
+            self._pending_scan_request = request
+            self._cancel_active_scan()
+
+    def _launch_scan_request(self, request: _ScanRequest) -> None:
+        self._pending_scan_request = None
+        self._active_scan_request = request
+        cancel_event = threading.Event()
+        self._active_cancel_event = cancel_event
+        self._status_var.set("미디어 파일을 검사하고 있습니다...")
+        self._scan_progress.pack(pady=(0, 16), before=self._round_row)
+        self._scan_progress.start(12)
+        folder, extensions = request.folder, request.extensions
+        snapshot, token = request.validation_snapshot, request.token
+
+        def worker() -> None:
+            try:
+                result = scan_images(
+                    folder, extensions,
+                    cancel_event=cancel_event,
+                    prior_validation_snapshot=snapshot,
+                )
+                self._scan_queue.put((token, result, None))
+            except Exception as error:
+                self._scan_queue.put((token, None, error))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _launch_pending_scan(self) -> None:
+        pending = self._pending_scan_request
+        if (
+            pending is not None
+            and self._active_scan_request is None
+            and pending.token == self._scan_token
+        ):
+            self._launch_scan_request(pending)
+
+    def _schedule_scan_debounced(self, folder: Path) -> None:
+        self._cancel_debounce()
+        self._pending_scan_request = None
+        request = self._make_scan_request(folder)
+        self._debounce_request = request
+        self._invalidate_scan_output()
+        self._cancel_active_scan()
+        self._debounce_job = self.root.after(250, self._fire_debounced_scan)
+
+    def _fire_debounced_scan(self) -> None:
+        self._debounce_job = None
+        request, self._debounce_request = self._debounce_request, None
+        if request is None:
+            return
+        if self._active_scan_request is None:
+            self._launch_scan_request(request)
+        else:
+            self._pending_scan_request = request
+            self._cancel_active_scan()
+
     def _extensions_changed(self) -> None:
         self._extension_values = {
             extension: variable.get()
@@ -177,51 +330,46 @@ class WorldCupApp:
         }
         extensions = self._selected_extensions()
         if not extensions:
+            self._cancel_debounce()
+            self._pending_scan_request = None
+            self._cancel_active_scan()
             self._scan_token += 1
-            self._scan_result = None
-            self._stop_scan_progress()
-            self._status_var.set("확장자를 하나 이상 선택해 주세요.")
-            self._round_var.set("")
-            self._round_combo.configure(values=(), state="disabled")
-            self._start_button.configure(state="disabled")
+            self._invalidate_scan_output("확장자를 하나 이상 선택해 주세요.")
             return
         if self._selected_folder is not None:
-            self._begin_scan(self._selected_folder)
+            self._schedule_scan_debounced(self._selected_folder)
 
     def _begin_scan(self, folder: Path) -> None:
-        self._scan_token += 1
-        token = self._scan_token
-        self._scan_result = None
-        self._status_var.set("미디어 파일을 검사하고 있습니다...")
-        self._scan_progress.pack(pady=(0, 16), before=self._round_row)
-        self._scan_progress.start(12)
-        self._round_var.set("")
-        self._round_combo.configure(values=(), state="disabled")
-        self._start_button.configure(state="disabled")
-        extensions = self._selected_extensions()
-
-        def worker() -> None:
-            try:
-                result = scan_images(folder, extensions)
-                self._scan_queue.put((token, result, None))
-            except Exception as error:
-                self._scan_queue.put((token, None, error))
-
-        threading.Thread(target=worker, daemon=True).start()
+        self._cancel_debounce()
+        request = self._make_scan_request(folder)
+        self._submit_scan_request(request)
 
     def _poll_scan_queue(self) -> None:
         try:
             while True:
                 token, result, error = self._scan_queue.get_nowait()
-                if token != self._scan_token:
-                    continue
-                if error is not None:
-                    self._stop_scan_progress()
-                    self._status_var.set("폴더를 검사하지 못했습니다.")
-                    messagebox.showerror("폴더 검사 실패", str(error))
-                elif result is not None:
-                    self._scan_result = result
-                    self._apply_scan_result(result)
+                matched = None
+                if (
+                    self._active_scan_request is not None
+                    and token == self._active_scan_request.token
+                ):
+                    matched = self._active_scan_request
+                    self._active_scan_request = None
+                    self._active_cancel_event = None
+                if token == self._scan_token and matched is not None:
+                    if isinstance(error, ScanCancelledError):
+                        pass
+                    elif error is not None:
+                        self._stop_scan_progress()
+                        self._status_var.set("폴더를 검사하지 못했습니다.")
+                        messagebox.showerror("폴더 검사 실패", str(error))
+                    elif result is not None:
+                        self._scan_result = result
+                        self._last_validation_snapshot = dict(result.validation_snapshot)
+                        self._snapshot_folder = matched.folder
+                        self._apply_scan_result(result)
+                if matched is not None:
+                    self._launch_pending_scan()
         except queue.Empty:
             pass
         self.root.after(100, self._poll_scan_queue)
@@ -239,9 +387,8 @@ class WorldCupApp:
             pass
 
     def _stop_scan_progress(self) -> None:
-        if hasattr(self, "_scan_progress"):
-            self._scan_progress.stop()
-            self._scan_progress.pack_forget()
+        self._scan_progress.stop()
+        self._scan_progress.pack_forget()
 
     def _apply_scan_result(self, result: ScanResult) -> None:
         self._stop_scan_progress()
@@ -250,23 +397,33 @@ class WorldCupApp:
         )
         sizes = allowed_round_sizes(result.valid_count)
         if not sizes:
+            self._status_var.set(
+                f"사용 가능한 미디어 {result.valid_count}개 · 제외된 파일 {result.invalid_count}개"
+                " · 월드컵을 시작하려면 유효한 미디어가 2개 이상 필요합니다."
+            )
             self._round_var.set("")
             self._round_combo.configure(values=(), state="disabled")
             self._start_button.configure(state="disabled")
-            messagebox.showwarning(
-                "미디어 부족",
-                "월드컵을 시작하려면 유효한 미디어가 2개 이상 필요합니다.",
-            )
             return
 
         values = tuple(f"{size}강" for size in sizes)
         self._round_combo.configure(values=values, state="readonly")
-        self._round_var.set(values[-1])
+        folder = self._selected_folder or self._snapshot_folder
+        if (
+            self._round_memory_size in sizes
+            and folder is not None
+            and self._round_memory_folder == folder
+        ):
+            chosen = self._round_memory_size
+        else:
+            chosen = self._default_round_size(sizes)
+        self._round_var.set(f"{chosen}강")
         self._start_button.configure(state="normal")
 
     def _start_tournament(self) -> None:
         if self._scan_result is None:
             return
+        self._capture_current_round(self._selected_folder or self._snapshot_folder)
         try:
             size = int(self._round_var.get().removesuffix("강"))
             self._tournament = Tournament(self._scan_result.images, size)
@@ -281,6 +438,8 @@ class WorldCupApp:
             return
 
         self._clear_root()
+        self._is_champion_screen = False
+        self._preview_ready = False
         self._selection_locked = True
 
         outer = ttk.Frame(self.root, padding=20)
@@ -301,7 +460,8 @@ class WorldCupApp:
         ).pack(pady=(0, 16))
         ttk.Label(
             game_area,
-            text="재생 형식은 화면을 클릭해 재생/일시정지하고, 아래 파일명 버튼으로 선택하세요.",
+            text="정적 이미지는 선택, 재생 미디어는 재생하세요.",
+            wraplength=640,
         ).pack(pady=(0, 10))
 
         self._loading_bar = loading_row(game_area, "미디어를 불러오는 중입니다...")
@@ -326,10 +486,7 @@ class WorldCupApp:
                 cursor="hand2",
             )
             canvas.grid(row=0, column=0, sticky="nsew")
-            if entry.is_playable:
-                canvas.bind("<Button-1>", self._playback_handler(index, entry))
-            else:
-                canvas.bind("<Button-1>", self._selection_handler(entry))
+            canvas.bind("<Button-1>", self._preview_click_handler(index, entry))
             canvas.bind("<Configure>", self._schedule_image_render)
             loading_text = (
                 "재생 준비 중..." if entry.is_playable else "불러오는 중..."
@@ -340,16 +497,36 @@ class WorldCupApp:
             )
             self._canvases.append(canvas)
 
+            filename_label = ttk.Label(card, text=entry.name, anchor="center")
+            filename_label.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+            fit_filename(filename_label, entry.name, (self._font_family, 10))
+            self._filename_labels.append(filename_label)
+
             button = ttk.Button(
                 card,
-                text=entry.name,
+                text="선택",
                 style="Primary.TButton",
                 command=lambda selected=entry: self._select_winner(selected),
                 state="disabled",
             )
-            button.grid(row=1, column=0, sticky="ew", pady=(8, 0), ipady=6)
-            fit_filename(button, entry.name, (self._font_family, 10))
+            button.grid(row=2, column=0, sticky="ew", pady=(4, 0), ipady=6)
             self._choice_buttons.append(button)
+
+            playback_button = None
+            if entry.extension in ANIMATED_IMAGE_EXTENSIONS | EXTERNAL_MEDIA_EXTENSIONS:
+                provisional = (
+                    "기본 플레이어에서 열기"
+                    if entry.opens_in_external_player
+                    else "재생"
+                )
+                playback_button = ttk.Button(
+                    card,
+                    text=provisional,
+                    command=lambda i=index, e=entry: self._toggle_playback(i, e),
+                    state="disabled",
+                )
+                playback_button.grid(row=3, column=0, sticky="ew", pady=(4, 0))
+            self._playback_buttons.append(playback_button)
 
         self._create_history_panel(outer).grid(row=0, column=1, sticky="nsew")
         self._begin_image_load(tournament.current_match.participants)
@@ -388,10 +565,33 @@ class WorldCupApp:
             self._loading_bar.stop()
             loading_row.destroy()
             self._loading_bar = None
+        # Draw synchronously in this same callback before enabling any action,
+        # so clicks can only land after the initial render has run.
+        self._render_images()
         for button in self._choice_buttons:
             button.configure(state="normal")
-        self._selection_locked = False
-        self.root.after_idle(self._render_images)
+        self._update_playback_buttons()
+        self._preview_ready = True
+        if not self._is_champion_screen:
+            self._selection_locked = False
+
+    def _update_playback_buttons(self) -> None:
+        for index, button in enumerate(self._playback_buttons):
+            if button is None or index >= len(self._current_media):
+                continue
+            if index >= len(self._current_entries):
+                continue
+            entry = self._current_entries[index]
+            preview = self._current_media[index]
+            if entry.opens_in_external_player:
+                button.configure(text="기본 플레이어에서 열기", state="normal")
+            elif preview.is_animated:
+                button.configure(text="재생", state="normal")
+            else:
+                button.destroy()
+                self._playback_buttons[index] = None
+                if self._is_champion_screen and self._canvases:
+                    self._canvases[0].configure(cursor="")
 
     def _create_history_panel(self, parent: ttk.Frame) -> ttk.Frame:
         panel = ttk.LabelFrame(parent, text="대진 히스토리", padding=10)
@@ -453,25 +653,45 @@ class WorldCupApp:
             tree.tag_configure("current", background=COLORS.secondary_soft)
         return panel
 
-    def _selection_handler(self, entry: ImageEntry) -> Callable[[tk.Event], None]:
-        return lambda _event: self._select_winner(entry)
-
-    def _playback_handler(
+    def _preview_click_handler(
         self, index: int, entry: ImageEntry
     ) -> Callable[[tk.Event], None]:
-        return lambda _event: self._toggle_playback(index, entry)
+        return lambda _event: self._handle_preview_click(index, entry)
+
+    def _entry_is_current(self, index: int, entry: ImageEntry) -> bool:
+        return (
+            0 <= index < len(self._current_entries)
+            and index < len(self._current_media)
+            and self._current_entries[index].key == entry.key
+        )
+
+    def _handle_preview_click(self, index: int, entry: ImageEntry) -> None:
+        if not self._preview_ready:
+            return
+        if not self._entry_is_current(index, entry):
+            return
+        preview = self._current_media[index]
+        if entry.opens_in_external_player or preview.is_animated:
+            self._toggle_playback(index, entry)
+        elif not self._is_champion_screen:
+            self._select_winner(entry)
 
     def _toggle_playback(self, index: int, entry: ImageEntry) -> None:
+        if not self._preview_ready:
+            return
+        if not self._entry_is_current(index, entry):
+            return
         if entry.opens_in_external_player:
             self._open_in_default_player(entry.path)
             return
-        if index >= len(self._current_media):
-            return
         preview = self._current_media[index]
         if not preview.is_animated:
-            self._select_winner(entry)
             return
         self._animation_playing[index] = not self._animation_playing[index]
+        if index < len(self._playback_buttons) and self._playback_buttons[index] is not None:
+            self._playback_buttons[index].configure(
+                text="일시정지" if self._animation_playing[index] else "재생"
+            )
         if self._animation_playing[index]:
             self._schedule_next_frame(index)
         else:
@@ -574,6 +794,15 @@ class WorldCupApp:
     def _select_winner(self, winner: ImageEntry) -> None:
         if self._selection_locked or self._tournament is None:
             return
+        if self._is_champion_screen:
+            return
+        if not self._preview_ready:
+            return
+        if not any(entry.key == winner.key for entry in self._current_entries):
+            return
+        match = self._tournament.current_match
+        if match is None or winner.key not in {p.key for p in match.participants}:
+            return
         self._selection_locked = True
         try:
             self._tournament.select(winner)
@@ -596,6 +825,7 @@ class WorldCupApp:
         )
         folder = self._selected_folder
         self._scan_result = None
+        self._last_validation_snapshot = {}
         self._show_start_screen()
         if folder is not None:
             self._begin_scan(folder)
@@ -606,6 +836,8 @@ class WorldCupApp:
         champion = self._tournament.champion
 
         self._clear_root()
+        self._is_champion_screen = True
+        self._preview_ready = False
         self._photo_images = [None, None]
 
         outer = ttk.Frame(self.root, padding=24)
@@ -629,6 +861,7 @@ class WorldCupApp:
         )
         champion_label.pack(fill="x", pady=(0, 10))
         fit_filename(champion_label, champion.name, (self._font_family, 16, "bold"))
+        self._filename_labels.append(champion_label)
 
         self._loading_bar = loading_row(winner_area, "우승 미디어를 불러오는 중입니다...")
 
@@ -641,9 +874,24 @@ class WorldCupApp:
         )
         canvas.pack(fill="both", expand=True)
         canvas.bind("<Configure>", self._schedule_image_render)
-        if champion.is_playable:
-            canvas.bind("<Button-1>", self._playback_handler(0, champion))
+        canvas.bind("<Button-1>", self._preview_click_handler(0, champion))
         self._canvases = [canvas]
+
+        playback_button = None
+        if champion.extension in ANIMATED_IMAGE_EXTENSIONS | EXTERNAL_MEDIA_EXTENSIONS:
+            provisional = (
+                "기본 플레이어에서 열기"
+                if champion.opens_in_external_player
+                else "재생"
+            )
+            playback_button = ttk.Button(
+                winner_area,
+                text=provisional,
+                command=lambda e=champion: self._toggle_playback(0, e),
+                state="disabled",
+            )
+            playback_button.pack(fill="x", pady=(8, 0))
+        self._playback_buttons = [playback_button]
 
         path_var = tk.StringVar(value=str(champion.path))
         ttk.Entry(winner_area, textvariable=path_var, state="readonly").pack(

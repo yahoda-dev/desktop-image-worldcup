@@ -2,8 +2,14 @@ from pathlib import Path
 
 from PIL import Image
 
+import os
+
+import pytest
+
+from image_worldcup import scanner
 from image_worldcup.scanner import (
     ImageEntry,
+    ScanCancelledError,
     canonical_path_key,
     load_animation_for_display,
     normalize_extensions,
@@ -116,3 +122,142 @@ def test_scan_excludes_decompression_bomb(tmp_path: Path, monkeypatch) -> None:
 
     assert result.valid_count == 0
     assert result.invalid_count == 1
+
+
+def test_scan_resolves_once_per_selected_file_and_tournament_reuses_key(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from image_worldcup.tournament import Tournament
+
+    create_image(tmp_path / "a.png", "PNG")
+    create_image(tmp_path / "b.jpg", "JPEG")
+    (tmp_path / "note.txt").write_text("x")
+    original = Path.resolve
+    calls = {"n": 0}
+
+    def counting(self, strict=False):
+        calls["n"] += 1
+        return original(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", counting)
+    result = scan_images(tmp_path)
+    # 1 for scan root + 1 per selected file (unselected .txt excluded).
+    assert calls["n"] == 3
+    calls["n"] = 0
+    tournament = Tournament(result.images, 2)
+    assert tournament.current_match is not None
+    assert calls["n"] == 0
+
+
+def test_scan_symlink_alias_dedup_and_walked_validation(tmp_path: Path) -> None:
+    target = tmp_path / "real.jpg"
+    create_image(target, "JPEG")
+    link = tmp_path / "link.png"
+    try:
+        os.symlink(target, link)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    result = scan_images(tmp_path, {".png", ".jpg"})
+    assert result.valid_count == 1
+    assert result.invalid_count == 1
+    assert result.images[0].path == target.resolve()
+
+
+def test_scan_cancellation_pre_set_and_midway(tmp_path: Path, monkeypatch) -> None:
+    import threading
+
+    create_image(tmp_path / "a.png", "PNG")
+    create_image(tmp_path / "b.png", "PNG")
+    event = threading.Event()
+    event.set()
+    with pytest.raises(ScanCancelledError):
+        scan_images(tmp_path, cancel_event=event)
+
+    event.clear()
+    original = scanner._validate_media
+
+    def cancelling(path):
+        ok = original(path)
+        event.set()
+        return ok
+
+    monkeypatch.setattr(scanner, "_validate_media", cancelling)
+    with pytest.raises(ScanCancelledError):
+        scan_images(tmp_path, cancel_event=event)
+
+    # Preflight check happens before any root I/O.
+    event.set()
+    with pytest.raises(ScanCancelledError):
+        scan_images(tmp_path / "missing", cancel_event=event)
+
+
+def test_snapshot_reuse_changed_new_deleted_invalid_to_valid(tmp_path: Path, monkeypatch) -> None:
+    create_image(tmp_path / "a.png", "PNG")
+    (tmp_path / "broken.jpg").write_bytes(b"bad")
+    first = scan_images(tmp_path, prior_validation_snapshot={})
+    assert first.valid_count == 1
+    assert len(first.validation_snapshot) == 1
+
+    calls = {"n": 0}
+    original = scanner._validate_media
+
+    def counting(path):
+        calls["n"] += 1
+        return original(path)
+
+    monkeypatch.setattr(scanner, "_validate_media", counting)
+    second = scan_images(tmp_path, prior_validation_snapshot=first.validation_snapshot)
+    assert second.valid_count == 1
+    assert calls["n"] == 1  # only broken.jpg re-validated, a.png reused
+
+    # Fix invalid file; recreate a.png with different size (metadata change).
+    create_image(tmp_path / "broken.jpg", "JPEG")
+    Image.new("RGB", (48, 32), "red").save(tmp_path / "a.png", "PNG")
+    calls["n"] = 0
+    third = scan_images(tmp_path, prior_validation_snapshot=second.validation_snapshot)
+    assert third.valid_count == 2
+    assert calls["n"] == 2
+
+    # Deleted / new files.
+    (tmp_path / "a.png").unlink()
+    create_image(tmp_path / "c.png", "PNG")
+    fourth = scan_images(tmp_path, prior_validation_snapshot=third.validation_snapshot)
+    assert {e.name for e in fourth.images} == {"broken.jpg", "c.png"}
+
+
+def test_snapshot_changed_filter_excludes_unselected(tmp_path: Path) -> None:
+    create_image(tmp_path / "a.png", "PNG")
+    create_image(tmp_path / "b.jpg", "JPEG")
+    png_only = scan_images(tmp_path, {".png"}, prior_validation_snapshot={})
+    assert len(png_only.validation_snapshot) == 1
+    jpg_only = scan_images(
+        tmp_path, {".jpg"}, prior_validation_snapshot=png_only.validation_snapshot
+    )
+    assert [e.name for e in jpg_only.images] == ["b.jpg"]
+    assert len(jpg_only.validation_snapshot) == 1
+    assert next(iter(jpg_only.validation_snapshot.keys()))[1] == ".jpg"
+
+
+def test_snapshot_separation_between_folders(tmp_path: Path) -> None:
+    create_image(tmp_path / "one" / "a.png", "PNG")
+    create_image(tmp_path / "two" / "a.png", "PNG")
+    first = scan_images(tmp_path / "one", prior_validation_snapshot={})
+    other = scan_images(tmp_path / "two", prior_validation_snapshot=first.validation_snapshot)
+    assert other.valid_count == 1
+    assert str(first.images[0].path) not in {key[0] for key in other.validation_snapshot}
+
+
+def test_default_scan_has_no_snapshot_stat_work(tmp_path: Path, monkeypatch) -> None:
+    create_image(tmp_path / "a.png", "PNG")
+    calls = {"n": 0}
+    original_stat_meta = scanner._stat_metadata
+
+    def counting(path):
+        calls["n"] += 1
+        return original_stat_meta(path)
+
+    monkeypatch.setattr(scanner, "_stat_metadata", counting)
+    result = scan_images(tmp_path)
+    assert result.valid_count == 1
+    assert result.validation_snapshot == {}
+    assert calls["n"] == 0

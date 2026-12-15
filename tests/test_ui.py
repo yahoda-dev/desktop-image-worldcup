@@ -52,9 +52,11 @@ def test_setup_match_and_champion_at_minimum_window_size(tmp_path):
         app._start_button.invoke()
         _wait_for(root, lambda: not app._selection_locked)
         assert len(app._canvases) == len(app._choice_buttons) == 2
-        labels = [button.cget("text") for button in app._choice_buttons]
+        assert len(app._filename_labels) == 2
+        labels = [label.cget("text") for label in app._filename_labels]
         assert "short.png" in labels
         assert any(label.startswith("long-") and "…" in label and label.endswith(".png") for label in labels)
+        assert [button.cget("text") for button in app._choice_buttons] == ["선택", "선택"]
         app._choice_buttons[labels.index("short.png")].invoke()
         _wait_for(root, lambda: bool(app._current_media))
         assert app._tournament is not None and app._tournament.is_finished
